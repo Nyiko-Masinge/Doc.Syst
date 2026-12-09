@@ -16,6 +16,7 @@
     .radio-row .radio-pill input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
     .radio-row .radio-pill:focus-within span{outline:2px solid #68a7a9;outline-offset:2px}
     .reference .layout>section{scroll-behavior:auto;overflow-anchor:none}
+    .preview-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:20px 0 10px}.preview-actions .hint{flex-basis:100%;text-align:center;line-height:1.5}.preview-content{text-align:left}
   </style>
 </head>
 <body>
@@ -106,7 +107,7 @@
           <div class="side-card"><h3>Application snapshot</h3><div class="side-stats"><span>Bud company</span><b id="snapCompany">Not selected</b></div><div class="side-stats"><span>Customer</span><b id="snapCustomer">Not entered</b></div><div class="side-stats"><span>Account</span><b id="snapAccount">Not selected</b></div><div class="side-stats"><span>Equipment</span><b id="snapEquipment">0 categories</b></div><div class="company-list">Your current agreement and general rental terms remain in place. Only selected equipment annexures are included.</div></div>
           <div class="side-card"><h3>Need a hand?</h3><div style="font-size:11px;color:var(--muted);line-height:1.7">For help with customer onboarding, contact your Bud account administrator.</div></div>
         </aside>
-        <aside class="preview"><div class="preview-card" id="pdfPreview"><h2>Your filled PDF will appear here</h2><p>Complete the form on the left. Your application summary and signature will appear here. Once Bud’s COD and credit PDF templates are connected, the generated agreement can be previewed here with unselected annexures removed.</p><div class="preview-content"></div></div></aside>
+        <aside class="preview"><div class="preview-card" id="pdfPreview"><h2>Application draft preview</h2><p>Enter details and attach documents on the left. Download a draft PDF at any time, or download a packet containing the draft and attached files.</p><div class="preview-actions"><button class="btn primary" type="button" id="downloadPdf">Download draft PDF</button><button class="btn" type="button" id="downloadPacket">Download draft + attachments</button><div class="hint">Draft export only. Bud’s original agreement templates are not connected yet.</div></div><div class="preview-content"></div></div></aside>
       </div>
       <div class="footer-note">Bud Rental Services · Secure customer onboarding</div>
     </div>
@@ -131,10 +132,62 @@
   function values(){const data={}; for(const el of fields){if(el.type==='file')continue;if(el.type==='checkbox'){if(!data[el.name])data[el.name]=[];if(el.checked)data[el.name].push(el.value)}else if(el.type==='radio'){if(el.checked)data[el.name]=el.value}else data[el.name]=el.value}return data}
   function save(){try{localStorage.setItem(storageKey,JSON.stringify(values()));document.getElementById('saveState').textContent='● Draft saved on this device';document.getElementById('saveState').style.color='#647369'}catch{document.getElementById('saveState').textContent='● Draft storage is full';document.getElementById('saveState').style.color='#a8651d'}}
   function restore(){try{const d=JSON.parse(localStorage.getItem(storageKey)||'{}');for(const el of fields){if(el.type==='file'||d[el.name]===undefined)continue;if(el.type==='checkbox')el.checked=Array.isArray(d[el.name])&&d[el.name].includes(el.value);else if(el.type==='radio')el.checked=d[el.name]===el.value;else el.value=d[el.name]}}catch{} updateSnapshot()}
-  function updateSnapshot(){const d=values();document.getElementById('snapCompany').textContent=d.budCompany?d.budCompany.split(' — ')[0]:'Not selected';document.getElementById('snapCustomer').textContent=d.registeredName||'Not entered';document.getElementById('snapAccount').textContent=d.accountType||'Not selected';const n=(d.equipment||[]).length;document.getElementById('snapEquipment').textContent=n+' categor'+(n===1?'y':'ies');document.getElementById('selectedCount').textContent=n+' selected';document.querySelectorAll('.choice').forEach(c=>c.classList.toggle('selected',c.querySelector('input').checked));const preview=document.querySelector('.preview-card');if(preview){const filled=!!(d.registeredName||d.budCompany||d.accountType);const content=preview.querySelector('.preview-content');content.innerHTML=filled?'<div style="border-top:1px solid #e5e9e8;margin-top:22px;padding-top:15px;text-align:left;font:13px Arial,sans-serif;color:#50677a"><b>Application details</b><div style="margin-top:9px;line-height:1.8">Applicant: '+escapeHtml(d.budCompany||'Not selected')+'<br>Customer: '+escapeHtml(d.registeredName||'Not entered')+'<br>Account: '+escapeHtml(d.accountType||'Not selected')+'<br>Equipment: '+escapeHtml((d.equipment||[]).join(', ')||'None selected')+'</div></div>':'';if(signatureData){const sig=document.createElement('div');sig.style.cssText='margin-top:14px;text-align:left;color:#50677a;font:12px Arial,sans-serif';sig.textContent='Authorised signature';const image=document.createElement('img');image.src=signatureData;image.alt='Saved signature';image.style.cssText='display:block;max-width:240px;height:58px;object-fit:contain;object-position:left center;border-bottom:1px solid #9aa';sig.append(image);content.append(sig)}}}
+  function updateSnapshot(){
+    const d=values();
+    document.getElementById('snapCompany').textContent=d.budCompany?d.budCompany.split(' — ')[0]:'Not selected';
+    document.getElementById('snapCustomer').textContent=d.registeredName||'Not entered';
+    document.getElementById('snapAccount').textContent=d.accountType||'Not selected';
+    const n=(d.equipment||[]).length;
+    document.getElementById('snapEquipment').textContent=n+' categor'+(n===1?'y':'ies');
+    document.getElementById('selectedCount').textContent=n+' selected';
+    document.querySelectorAll('.choice').forEach(c=>c.classList.toggle('selected',c.querySelector('input').checked));
+    const content=document.querySelector('.preview-content');
+    content.replaceChildren();
+    const details=Object.entries(d).filter(([key,value])=>key!=='documents'&&value!==''&&value!==undefined&&(!Array.isArray(value)||value.length));
+    if(details.length){
+      const title=document.createElement('h3');title.textContent='Draft details';title.style.cssText='font:700 14px Arial,sans-serif;color:#304d61;margin:18px 0 8px';content.append(title);
+      const list=document.createElement('dl');list.style.cssText='margin:0;font:12px Arial,sans-serif;color:#50677a;line-height:1.55';
+      for(const [key,value] of details){const row=document.createElement('div');row.style.cssText='display:grid;grid-template-columns:minmax(110px,38%) 1fr;gap:8px;padding:6px 0;border-bottom:1px solid #edf0ef';const dt=document.createElement('dt');dt.style.fontWeight='700';dt.textContent=key.replace(/([A-Z])/g,' $1').replace(/^./,s=>s.toUpperCase());const dd=document.createElement('dd');dd.style.cssText='margin:0;overflow-wrap:anywhere';dd.textContent=Array.isArray(value)?value.join(', '):value;row.append(dt,dd);list.append(row)}content.append(list)
+    }
+    const uploaded=[...document.querySelector('[name="documents"]').files];
+    if(uploaded.length){const h=document.createElement('h3');h.textContent='Attached supporting documents';h.style.cssText='font:700 13px Arial,sans-serif;color:#304d61;margin:18px 0 6px';content.append(h);const ul=document.createElement('ul');ul.style.cssText='margin:0;padding-left:19px;font:12px Arial,sans-serif;color:#50677a;line-height:1.7';uploaded.forEach(f=>{const li=document.createElement('li');li.textContent=f.name+' ('+formatBytes(f.size)+')';ul.append(li)});content.append(ul)}
+    if(signatureData){const sig=document.createElement('div');sig.style.cssText='margin-top:14px;text-align:left;color:#50677a;font:12px Arial,sans-serif';sig.textContent='Authorised signature';const image=document.createElement('img');image.src=signatureData;image.alt='Saved signature';image.style.cssText='display:block;max-width:240px;height:58px;object-fit:contain;object-position:left center;border-bottom:1px solid #9aa';sig.append(image);content.append(sig)}
+  }
+  function formatBytes(size){if(size<1024)return size+' B';if(size<1048576)return (size/1024).toFixed(1)+' KB';return (size/1048576).toFixed(1)+' MB'}
   function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   function showStep(i){active=Math.max(0,Math.min(3,i))}
   function alertMsg(text,type='warn'){message.textContent=text;message.className='notice show '+type;window.setTimeout(()=>message.classList.remove('show'),6500)}
+  const encoder=new TextEncoder();
+  function draftPdfBlob(){
+    const d=values(),lines=['Bud Rental Services - Application draft','DRAFT ONLY - not the original Bud COD or credit agreement','',
+      'Applicant company: '+(d.budCompany||'Not selected'),'Customer: '+(d.registeredName||'Not entered')];
+    for(const [key,value] of Object.entries(d)){if(['budCompany','registeredName','documents'].includes(key)||value===''||value===undefined||(Array.isArray(value)&&!value.length))continue;lines.push(key.replace(/([A-Z])/g,' $1').replace(/^./,s=>s.toUpperCase())+': '+(Array.isArray(value)?value.join(', '):value))}
+    const uploads=[...document.querySelector('[name="documents"]').files];
+    lines.push('','Supporting documents selected:');
+    if(uploads.length)uploads.forEach(file=>lines.push('- '+file.name+' ('+formatBytes(file.size)+')'));else lines.push('- None');
+    if(signatureData)lines.push('','A signature image is saved in this browser. The image is included separately in the ZIP packet.');
+    lines.push('','This exported draft is a summary of the browser form. It is not the official Bud agreement PDF.');
+    const printable=lines.flatMap(line=>{const ascii=String(line).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,'?');if(!ascii)return [''];const words=ascii.split(/\s+/),out=[];let part='';for(const word of words){if((part+' '+word).trim().length>88){out.push(part);part=word}else part=(part+' '+word).trim()}if(part)out.push(part);return out});
+    const pages=[];for(let i=0;i<printable.length;i+=48)pages.push(printable.slice(i,i+48));
+    const objects=[];objects[1]='<< /Type /Catalog /Pages 2 0 R >>';objects[3]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+    const pageIds=pages.map((_,i)=>4+i*2),contentIds=pages.map((_,i)=>5+i*2);
+    objects[2]='<< /Type /Pages /Kids ['+pageIds.map(id=>id+' 0 R').join(' ')+'] /Count '+pages.length+' >>';
+    pages.forEach((page,i)=>{const commands=['BT','/F1 15 Tf','52 800 Td','('+pdfEscape(page[0]||'Application draft')+') Tj','/F1 10 Tf'];for(const line of page.slice(1))commands.push('0 -15 Td','('+pdfEscape(line)+') Tj');commands.push('ET');const stream=commands.join('\n');objects[pageIds[i]]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents '+contentIds[i]+' 0 R >>';objects[contentIds[i]]='<< /Length '+encoder.encode(stream).length+' >>\nstream\n'+stream+'\nendstream'});
+    let pdf='%PDF-1.4\n',offsets=[0];for(let id=1;id<objects.length;id++){offsets[id]=pdf.length;pdf+=id+' 0 obj\n'+objects[id]+'\nendobj\n'}const xref=pdf.length;pdf+='xref\n0 '+objects.length+'\n0000000000 65535 f \n';for(let id=1;id<objects.length;id++)pdf+=String(offsets[id]).padStart(10,'0')+' 00000 n \n';pdf+='trailer\n<< /Size '+objects.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF';return new Blob([pdf],{type:'application/pdf'})
+  }
+  function pdfEscape(text){return String(text).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)')}
+  function downloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500)}
+  function zipBlob(entries){
+    const crcTable=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);crcTable[n]=c>>>0}
+    const crc32=bytes=>{let c=0xffffffff;for(const b of bytes)c=crcTable[(c^b)&255]^(c>>>8);return(c^0xffffffff)>>>0};
+    const local=[],central=[];let offset=0;
+    for(const entry of entries){const name=encoder.encode(entry.name),data=entry.bytes instanceof Uint8Array?entry.bytes:new Uint8Array(entry.bytes),crc=crc32(data),header=new Uint8Array(30),v=new DataView(header.buffer);v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x0800,true);v.setUint16(8,0,true);v.setUint16(10,0,true);v.setUint16(12,33,true);v.setUint32(14,crc,true);v.setUint32(18,data.length,true);v.setUint32(22,data.length,true);v.setUint16(26,name.length,true);v.setUint16(28,0,true);local.push(header,name,data);
+      const ch=new Uint8Array(46),cv=new DataView(ch.buffer);cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(8,0x0800,true);cv.setUint16(10,0,true);cv.setUint16(12,0,true);cv.setUint16(14,33,true);cv.setUint32(16,crc,true);cv.setUint32(20,data.length,true);cv.setUint32(24,data.length,true);cv.setUint16(28,name.length,true);cv.setUint16(30,0,true);cv.setUint16(32,0,true);cv.setUint16(34,0,true);cv.setUint16(36,0,true);cv.setUint32(38,0,true);cv.setUint32(42,offset,true);central.push(ch,name);offset+=header.length+name.length+data.length}
+    const centralSize=central.reduce((sum,part)=>sum+part.length,0),end=new Uint8Array(22),ev=new DataView(end.buffer);ev.setUint32(0,0x06054b50,true);ev.setUint16(4,0,true);ev.setUint16(6,0,true);ev.setUint16(8,entries.length,true);ev.setUint16(10,entries.length,true);ev.setUint32(12,centralSize,true);ev.setUint32(16,offset,true);ev.setUint16(20,0,true);return new Blob([...local,...central,end],{type:'application/zip'})
+  }
+  function cleanName(value){return String(value||'bud-application-draft').trim().replace(/[\\/:*?"<>|]+/g,'_').replace(/\s+/g,'-').slice(0,70)||'bud-application-draft'}
+  document.getElementById('downloadPdf').addEventListener('click',()=>{downloadBlob(draftPdfBlob(),cleanName(values().registeredName)+'.pdf');alertMsg('Draft PDF downloaded. It contains a summary, not Bud’s original agreement template.','ok')});
+  document.getElementById('downloadPacket').addEventListener('click',async()=>{try{const entries=[{name:'application-draft.pdf',bytes:new Uint8Array(await draftPdfBlob().arrayBuffer())}];for(const file of document.querySelector('[name="documents"]').files)entries.push({name:'attachments/'+file.name.replace(/[\\/:*?"<>|]/g,'_'),bytes:new Uint8Array(await file.arrayBuffer())});if(signatureData){const raw=atob(signatureData.split(',')[1]);entries.push({name:'authorised-signature.png',bytes:Uint8Array.from(raw,c=>c.charCodeAt(0))})}entries.push({name:'READ-ME.txt',bytes:encoder.encode('Draft packet exported from Bud Agreement Builder. The PDF is a form summary, not the original Bud agreement template. Attached files are included separately in the attachments folder.')});downloadBlob(zipBlob(entries),cleanName(values().registeredName)+'-draft-packet.zip');alertMsg('Draft packet downloaded with the form summary and selected attachments.','ok')}catch(error){alertMsg('Could not create the draft packet: '+error.message)}});
   document.getElementById('nextBtn').addEventListener('click',()=>{message.className='notice';if(active===0){const company=document.querySelector('[name=budCompany]');const name=document.querySelector('[name=registeredName]');if(!company.value||!name.value.trim()){alertMsg('Choose a Bud company and enter the customer’s registered business name to continue.');return}}if(active===3)return;showStep(active+1);save()});
   document.getElementById('backBtn').addEventListener('click',()=>showStep(active-1));
   document.querySelectorAll('.step').forEach(s=>s.addEventListener('click',()=>{const target=+s.dataset.step;if(target<=active)showStep(target)}));
